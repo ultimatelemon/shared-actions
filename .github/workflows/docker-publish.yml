@@ -130,14 +130,27 @@ jobs:
             exit 1
           fi
 
-          jwt=$(curl -sS --fail-with-body -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          # Prints the body only on failure: on success it holds the values.
+          call() {
+            local label=$1 response status
+            shift
+            response=$(curl -sS -w '\n%{http_code}' "$@")
+            status=${response##*$'\n'}
+            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+              echo "::error::$label returned HTTP $status: ${response%$'\n'*}" >&2
+              return 1
+            fi
+            printf '%s' "${response%$'\n'*}"
+          }
+
+          jwt=$(call "GitHub OIDC token" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INFISICAL_URL" | jq -er .value)
           echo "::add-mask::$jwt"
           token=$(jq -n --arg id "$IDENTITY_ID" --arg jwt "$jwt" '{identityId: $id, jwt: $jwt}' \
-            | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- \
+            | call "Infisical OIDC login" -X POST -H 'Content-Type: application/json' --data @- \
               "$INFISICAL_URL/api/v1/auth/oidc-auth/login" | jq -er .accessToken)
           echo "::add-mask::$token"
-          secrets=$(curl -sS --fail-with-body -G -H "Authorization: Bearer $token" \
+          secrets=$(call "Infisical secrets" -G -H "Authorization: Bearer $token" \
             --data-urlencode "projectId=$PROJECT_ID" \
             --data-urlencode "environment=$ENVIRONMENT" \
             --data-urlencode "secretPath=$SECRET_PATH" \
