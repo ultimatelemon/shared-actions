@@ -27,6 +27,26 @@ on:
         description: Newline-separated KEY=value pairs. Not for credentials.
         type: string
         default: ''
+      infisical-identity-id:
+        description: Infisical machine identity with GitHub OIDC auth. Empty reads nothing from Infisical. The caller must grant id-token write.
+        type: string
+        default: ''
+      infisical-project-id:
+        description: Infisical project to read the build args from.
+        type: string
+        default: ''
+      infisical-environment:
+        description: Infisical environment slug.
+        type: string
+        default: prod
+      infisical-path:
+        description: Infisical folder to read from.
+        type: string
+        default: /
+      infisical-build-args:
+        description: Newline-separated names of values in that folder to pass as build args. Not for credentials.
+        type: string
+        default: ''
       buildkit-endpoint:
         description: BuildKit daemon to build on. The job pod has no Docker daemon of its own. The default is the one for the caller's organisation, since GHCR refuses layer mounts across organisations. Empty builds on the runner, for GitHub-hosted runners.
         type: string
@@ -53,9 +73,8 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     container: ${{ inputs.container-image }}
 
-    permissions:
-      contents: read
-      packages: write
+    # No permissions block: the job takes the caller's grant, so a caller can add
+    # id-token: write for Infisical without every other caller having to.
 
     outputs:
       digest: ${{ steps.build.outputs.digest }}
@@ -92,6 +111,60 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
+      - name: build args from infisical
+        id: infisical
+        if: inputs.infisical-identity-id != ''
+        shell: bash
+        env:
+          INFISICAL_URL: https://secrets.ulcloud.dev
+          IDENTITY_ID: ${{ inputs.infisical-identity-id }}
+          PROJECT_ID: ${{ inputs.infisical-project-id }}
+          ENVIRONMENT: ${{ inputs.infisical-environment }}
+          SECRET_PATH: ${{ inputs.infisical-path }}
+          NAMES: ${{ inputs.infisical-build-args }}
+          BUILD_ARGS: ${{ inputs.build-args }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::infisical-identity-id is set, but the caller does not grant id-token: write"
+            exit 1
+          fi
+
+          jwt=$(curl -sS --fail-with-body -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INFISICAL_URL" | jq -er .value)
+          echo "::add-mask::$jwt"
+          token=$(jq -n --arg id "$IDENTITY_ID" --arg jwt "$jwt" '{identityId: $id, jwt: $jwt}' \
+            | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- \
+              "$INFISICAL_URL/api/v1/auth/oidc-auth/login" | jq -er .accessToken)
+          echo "::add-mask::$token"
+          secrets=$(curl -sS --fail-with-body -G -H "Authorization: Bearer $token" \
+            --data-urlencode "projectId=$PROJECT_ID" \
+            --data-urlencode "environment=$ENVIRONMENT" \
+            --data-urlencode "secretPath=$SECRET_PATH" \
+            "$INFISICAL_URL/api/v4/secrets")
+
+          args=$(printf '%s\n' "$BUILD_ARGS" | sed '/^[[:space:]]*$/d')
+          while read -r name; do
+            [ -n "$name" ] || continue
+            if ! value=$(jq -er --arg name "$name" \
+              'first(.secrets[] | select(.secretKey == $name) | .secretValue)' <<<"$secrets"); then
+              echo "::error::$name is not in $SECRET_PATH ($ENVIRONMENT)"
+              exit 1
+            fi
+            case "$value" in *$'\n'*)
+              echo "::error::$name spans several lines, which a build arg cannot hold"
+              exit 1;;
+            esac
+            args+=$'\n'"$name=$value"
+          done <<<"$NAMES"
+
+          delimiter="EOF_$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+          {
+            echo "build-args<<$delimiter"
+            printf '%s\n' "$args" | sed '/^$/d'
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       - name: build and push
         id: build
         uses: docker/build-push-action@v7
@@ -100,7 +173,7 @@ jobs:
           file: ${{ inputs.context }}/${{ inputs.dockerfile }}
           target: ${{ inputs.target }}
           platforms: ${{ inputs.platforms }}
-          build-args: ${{ inputs.build-args }}
+          build-args: ${{ steps.infisical.outputs.build-args || inputs.build-args }}
           secrets: ${{ secrets.build-secrets }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}

@@ -426,6 +426,11 @@ jobs:
 | `target`     | *(empty)*       | Stage to build; empty builds the last one. |
 | `platforms`  | `linux/amd64`   | Target platforms.                          |
 | `build-args` | *(empty)*       | Newline-separated `KEY=value`.             |
+| `infisical-identity-id` | *(empty)* | Machine identity with GitHub OIDC auth; empty reads nothing from Infisical. |
+| `infisical-project-id` | *(empty)* | Infisical project to read from.       |
+| `infisical-environment` | `prod` | Infisical environment slug.               |
+| `infisical-path` | `/`         | Infisical folder to read from.             |
+| `infisical-build-args` | *(empty)* | Newline-separated names in that folder to pass as build args. |
 | `buildkit-endpoint` | `tcp://buildkitd-<owner>.buildkit:1234` | BuildKit daemon to build on, one per organisation. Empty: build on the runner. |
 | `runs-on`    | `build-hel-01-k8s` | Runner label.                           |
 | `container-image` | `ci-base:latest` | Job container (see below).            |
@@ -438,6 +443,48 @@ A build arg ends up in the image and in the build log. A credential belongs in
 ```dockerfile
 RUN --mount=type=secret,id=MY_TOKEN,env=MY_TOKEN,required=true npm ci
 ```
+
+### Build args from Infisical
+
+Build-time values such as `NEXT_PUBLIC_*` can come straight from Infisical
+instead of from Actions variables. The job signs in to
+`secrets.ulcloud.dev` with the run's GitHub OIDC token, reads the folder once
+and passes only the listed names as build args, after any `build-args`. A
+listed name that is not in the folder fails the publish.
+
+```yaml
+  publish:
+    uses: ultimatelemon/shared-actions/.github/workflows/docker-publish.yml@v2
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image: ghcr.io/ultimatelemon/lemonnotes-website
+      infisical-identity-id: <identity id>
+      infisical-project-id: <project id>
+      infisical-path: /web
+      infisical-build-args: |
+        NEXT_PUBLIC_SITE_URL
+        NEXT_PUBLIC_APP_URL
+```
+
+The job has no `permissions` block of its own and takes the caller's grant,
+so only a caller that reads from Infisical grants `id-token: write`.
+
+In Infisical, give the product a machine identity with OIDC auth:
+
+| Field          | Value                                                  |
+| -------------- | ------------------------------------------------------ |
+| Discovery URL  | `https://token.actions.githubusercontent.com`          |
+| Issuer         | `https://token.actions.githubusercontent.com`          |
+| Subject        | `repo:ultimatelemon/<repo>:ref:refs/heads/main`        |
+| Audiences      | `https://secrets.ulcloud.dev`                          |
+
+and add it to the project with a role that can only read. The subject ties the
+identity to builds of `main` in that one repository. The values are build args
+like any other: they end up in the image and the build log, so never list a
+credential.
 
 ### Tags published
 
