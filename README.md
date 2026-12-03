@@ -478,11 +478,16 @@ In Infisical, give the product a machine identity with OIDC auth:
 | -------------- | ------------------------------------------------------ |
 | Discovery URL  | `https://token.actions.githubusercontent.com`          |
 | Issuer         | `https://token.actions.githubusercontent.com`          |
-| Subject        | `repo:ultimatelemon/<repo>:ref:refs/heads/main`        |
+| Subject        | `<sub_claim_prefix>:ref:refs/heads/main`               |
 | Audiences      | `https://secrets.ulcloud.dev`                          |
 
-and add it to the project with a role that can only read. The subject ties the
-identity to builds of `main` in that one repository. The values are build args
+and add it to the project with a role that can only read. Take
+`sub_claim_prefix` from
+`gh api repos/ultimatelemon/<repo>/actions/oidc/customization/sub`: with
+immutable subjects it holds the organisation and repository IDs
+(`repo:ultimatelemon@50301596/lemonnotes@1478401719`), so a renamed or
+recreated repository does not inherit access. The subject ties the identity to
+builds of `main` in that one repository. The values are build args
 like any other: they end up in the image and the build log, so never list a
 credential.
 
