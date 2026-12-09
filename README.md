@@ -89,7 +89,7 @@ run reports every problem. The job still fails.
 
 ### Caches
 
-On `build-hel-01-k8s` these go to the cache server in the cluster, not to
+On `ulcloud-ci` these go to the cache server in the cluster, not to
 GitHub, so restoring takes seconds.
 
 - The package manager's download cache, through `setup-node`.
@@ -114,7 +114,7 @@ in place, needs a lockfile change to get past the cache.
 | `node-version`      | `26`            | Node.js version.                     |
 | `package-manager`   | `npm`           | `npm` or `pnpm`.                     |
 | `working-directory` | `.`             | Where `package.json` lives.          |
-| `runs-on`           | `build-hel-01-k8s` | Runner label.                     |
+| `runs-on`           | `ulcloud-ci` | Runner label.                     |
 | `container-image`   | `ci-base:latest` | Job container (see below).         |
 | `postgres-image`    | *(empty)*       | Postgres image; empty runs no database. |
 | `postgres-db`       | `ci`            | Database in the service container.   |
@@ -245,7 +245,7 @@ For a module in a subdirectory, add `working-directory: apps/bot`.
 | `golangci-lint-version` | `v2.15.0`          | Release tag, `v` included.              |
 | `sqlc`                  | `false`            | Check the generated sqlc code.          |
 | `sqlc-version`          | `v1.31.1`          | sqlc release tag, `v` included.         |
-| `runs-on`               | `build-hel-01-k8s` | Runner label.                           |
+| `runs-on`               | `ulcloud-ci` | Runner label.                           |
 | `container-image`       | `ci-base:latest`   | Job container (see below).              |
 | `postgres-image`        | *(empty)*          | Postgres image; empty runs no database. |
 | `postgres-db`           | `ci`               | Database in the service container.      |
@@ -288,7 +288,7 @@ from the files the config points at.
 ### Caches
 
 `setup-go` caches the module cache and the build cache, keyed on the runner
-OS, the exact Go version and `go.sum`. On `build-hel-01-k8s` the cache lives
+OS, the exact Go version and `go.sum`. On `ulcloud-ci` the cache lives
 on the cache server in the cluster, so a run with an unchanged `go.sum`
 restores both in seconds and reports unchanged packages as `(cached)` in
 `go test`. A hit on that key is not saved again, so the build cache is as old
@@ -432,7 +432,7 @@ jobs:
 | `infisical-path` | `/`         | Infisical folder to read from.             |
 | `infisical-build-args` | *(empty)* | Newline-separated names in that folder to pass as build args. |
 | `buildkit-endpoint` | `tcp://buildkitd-<owner>.buildkit:1234` | BuildKit daemon to build on, one per organisation. Empty: build on the runner. |
-| `runs-on`    | `build-hel-01-k8s` | Runner label.                           |
+| `runs-on`    | `ulcloud-ci` | Runner label.                           |
 | `container-image` | `ci-base:latest` | Job container (see below).            |
 
 ### `build-args` versus `build-secrets`
@@ -532,7 +532,7 @@ records the result under a GitHub environment.
 | ------------- | --------------- | ----------------------------------- |
 | `url`         | *(empty)*       | Public URL, shown in Deployments.   |
 | `environment` | `production`    | GitHub environment to record under. |
-| `runs-on`     | `build-hel-01-k8s` | Runner label.                    |
+| `runs-on`     | `ulcloud-ci` | Runner label.                    |
 | `container-image` | `ci-base:latest` | Job container (see below).     |
 
 `webhook-url` is required and comes from the application's Deployments tab in
@@ -571,9 +571,10 @@ out.
 
 ## Runners and the job container
 
-`v2` runs on `build-hel-01-k8s`: GitHub Actions runners on the k3s cluster on
-build-hel-01 (ARC in kubernetes mode, see the infrastructure repository). Only
-private repositories in the organisation can use them. That mode has three
+`v2` runs on `ulcloud-ci`: GitHub Actions runners on the k3s cluster k8s-hel
+(ARC in kubernetes mode, see the infrastructure repository). The label is the
+same in every organisation, so repositories never need to set `runs-on`. Only
+private repositories can use them. That mode has three
 consequences for everything here:
 
 - Every job runs in a container, `ghcr.io/ultimatelemon/ci-base:latest` by
@@ -612,7 +613,7 @@ Call these workflows on a version tag, never on `@main` — a push to this
 repository would otherwise change CI in every repository at once. Move a tag
 forward only after the change has run green in one repository.
 
-- `v2`: the build-hel-01-k8s runners and the ci-base container.
+- `v2`: the ulcloud-ci runners and the ci-base container.
 - `v1`: GitHub-hosted runners, unchanged. Public repositories stay on `v1`:
-  the build-hel-01-k8s runners only serve private ones, and a public
+  the ulcloud-ci runners only serve private ones, and a public
   repository's pull requests must never run on our own hardware.
