@@ -14,9 +14,9 @@ on:
       runs-on:
         description: Runner to use.
         type: string
-        default: build-hel-01-k8s
+        default: ulcloud-ci
       container-image:
-        description: Job container. Jobs on build-hel-01-k8s always run in one.
+        description: Job container. Jobs on ulcloud-ci always run in one.
         type: string
         default: ghcr.io/ultimatelemon/ci-base:latest
     secrets:
